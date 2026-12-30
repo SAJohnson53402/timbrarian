@@ -45,12 +45,21 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
-/// Windows' own fonts, so the app looks at home. Falls back to the built-in ones.
+/// The system's own fonts, so the app looks at home. Falls back to the built-in ones.
 fn fonts() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
-    let folder = std::env::var_os("WINDIR")
-        .map(|w| std::path::PathBuf::from(w).join("Fonts"))
-        .unwrap_or_default();
+    let folder = if cfg!(windows) {
+        std::env::var_os("WINDIR")
+            .map(|w| std::path::PathBuf::from(w).join("Fonts"))
+            .unwrap_or_default()
+    } else {
+        "/System/Library/Fonts/Supplemental".into()
+    };
+    let [text, bold, code] = if cfg!(windows) {
+        ["segoeui.ttf", "seguisb.ttf", "consola.ttf"]
+    } else {
+        ["Arial.ttf", "Arial Bold.ttf", "Andale Mono.ttf"]
+    };
     let fallback = fonts
         .families
         .get(&FontFamily::Proportional)
@@ -60,10 +69,10 @@ fn fonts() -> FontDefinitions {
         .families
         .insert(FontFamily::Name(BOLD.into()), fallback);
     for (file, family) in [
-        ("segoeui.ttf", FontFamily::Proportional),
-        ("consola.ttf", FontFamily::Monospace),
-        ("segoeui.ttf", FontFamily::Name(BOLD.into())),
-        ("seguisb.ttf", FontFamily::Name(BOLD.into())),
+        (text, FontFamily::Proportional),
+        (code, FontFamily::Monospace),
+        (text, FontFamily::Name(BOLD.into())),
+        (bold, FontFamily::Name(BOLD.into())),
     ] {
         if let Ok(data) = std::fs::read(folder.join(file)) {
             fonts

@@ -481,6 +481,10 @@ pub fn apply(
     progress: &dyn Fn(&str),
     stop: &AtomicBool,
 ) -> Result<Report> {
+    ensure!(
+        crate::system::CAN_CHANGE,
+        "This version can't change libraries on a Mac yet"
+    );
     let mut report = Report::default();
     // One date for the whole run, also when it goes on past midnight.
     let archive_day = archive_in

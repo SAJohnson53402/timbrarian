@@ -6,7 +6,7 @@
 use crate::{
     backup,
     model::{Item, ItemKind},
-    signature,
+    paths, signature,
     system::System,
     vendor,
 };
@@ -54,6 +54,52 @@ const SKIP: [&str; 6] = [
     "winsxs",
     "$windows.~bt",
 ];
+
+/// Folders of macOS itself, by their full path.
+const MAC_SKIP: [&str; 6] = [
+    "/System",
+    "/Volumes",
+    "/private",
+    "/dev",
+    "/cores",
+    "/Applications",
+];
+/// Folders that Macs keep on every drive.
+const MAC_SKIP_NAMES: [&str; 7] = [
+    ".trashes",
+    ".trash",
+    ".spotlight-v100",
+    ".fseventsd",
+    ".documentrevisions-v100",
+    ".temporaryitems",
+    "backups.backupdb",
+];
+/// Folders in a user's `Library` that belong to other programs or to online storage. A look in them
+/// makes macOS ask for permission, or download files.
+const MAC_SKIP_LIBRARY: [&str; 6] = [
+    "containers",
+    "group containers",
+    "mobile documents",
+    "cloudstorage",
+    "caches",
+    "mail",
+];
+
+/// Whether a search on a Mac leaves this folder out. `name` is in lower case.
+fn mac_skips(path: &Path, name: &str) -> bool {
+    let in_library = || {
+        path.parent()
+            .and_then(Path::file_name)
+            .is_some_and(|n| n.eq_ignore_ascii_case("library"))
+    };
+    MAC_SKIP.iter().any(|s| path == Path::new(s))
+        || MAC_SKIP_NAMES.contains(&name)
+        // Programs, photo libraries, and the days in a Time Machine backup.
+        || [".app", ".photoslibrary", ".backup", ".previous", ".inprogress"]
+            .iter()
+            .any(|e| name.ends_with(e))
+        || (MAC_SKIP_LIBRARY.contains(&name) && in_library())
+}
 
 fn ext(path: &Path) -> String {
     path.extension()
@@ -141,7 +187,7 @@ pub fn find_drives(
         );
         anyhow::ensure!(!stop.load(Ordering::Relaxed), "Stopped");
         let count = |kind| found.items.iter().filter(|i| i.kind == kind).count();
-        let on_drive = |dir: &str| Path::new(dir).starts_with(drive);
+        let on_drive = |dir: &str| paths::holds(drive, Path::new(dir));
         let summary = Drive {
             registered: libraries
                 .iter()
@@ -193,12 +239,18 @@ fn search(
                 "vst3" => Some(ItemKind::Vst3),
                 "clap" => Some(ItemKind::Clap),
                 "aaxplugin" => Some(ItemKind::Aax),
+                "vst" if cfg!(not(windows)) && entry.file_type().is_dir() => Some(ItemKind::Vst2),
+                "component" if cfg!(not(windows)) && entry.file_type().is_dir() => {
+                    Some(ItemKind::AudioUnit)
+                }
                 _ => None,
             };
             if entry.file_type().is_dir() {
                 let name = entry.file_name().to_string_lossy().to_lowercase();
                 if entry.depth() > 0
-                    && (SKIP.contains(&name.as_str()) || is_archive(entry.file_name()))
+                    && (SKIP.contains(&name.as_str())
+                        || is_archive(entry.file_name())
+                        || (cfg!(not(windows)) && mac_skips(path, &name)))
                 {
                     walk.skip_current_dir();
                     continue;
@@ -408,7 +460,7 @@ fn outermost(folders: &[PathBuf]) -> Vec<&PathBuf> {
         let k = key(f);
         let covered = folders.iter().enumerate().any(|(j, o)| {
             let o = key(o);
-            k.starts_with(&o) && (k != o || j < i)
+            paths::holds(&o, &k) && (k != o || j < i)
         });
         if !covered {
             out.push(f);

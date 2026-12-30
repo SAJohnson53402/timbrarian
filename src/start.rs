@@ -21,7 +21,10 @@ const RENDERER: &str = "TIMBRARIAN_RENDERER";
 /// The file in which a started copy says how far it got: `GRAPHICS`, then `DRAWN`.
 const READY: &str = "TIMBRARIAN_READY";
 /// Direct3D 12, OpenGL, Vulkan, and Direct3D without a graphics card.
+#[cfg(windows)]
 const RENDERERS: [&str; 4] = ["dx12", "gl", "vulkan", "software"];
+#[cfg(not(windows))]
+const RENDERERS: [&str; 2] = ["metal", "gl"];
 const GRAPHICS: &str = "graphics";
 const DRAWN: &str = "drawn";
 /// How long the graphics driver may take. A driver that hangs never answers.
@@ -36,10 +39,7 @@ static LOG: OnceLock<PathBuf> = OnceLock::new();
 static OPEN: AtomicBool = AtomicBool::new(false);
 
 pub fn main() {
-    let folder = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("Timbrarian");
+    let folder = keeper::system::System::current().app_folder();
     let _ = std::fs::create_dir_all(&folder);
     let _ = LOG.set(folder.join("startup.log"));
     report_panics();
@@ -58,8 +58,16 @@ pub fn main() {
     note(&format!(
         "Timbrarian {} on {}",
         env!("CARGO_PKG_VERSION"),
-        windows_version()
+        system_version()
     ));
+    // Metal is on every Mac this runs on, and a second copy would show a second icon in the Dock.
+    #[cfg(not(windows))]
+    if chosen.is_none() {
+        match open(RENDERERS[0], None) {
+            Ok(()) => return,
+            Err(error) => note(&format!("{}: {error}", RENDERERS[0])),
+        }
+    }
     let remembered = folder.join("renderer.txt");
     let last = std::fs::read_to_string(&remembered).unwrap_or_default();
     for renderer in order(chosen.as_deref(), last.trim()) {
@@ -194,10 +202,10 @@ fn open(renderer: &str, ready: Option<PathBuf>) -> eframe::Result {
 
 fn graphics(renderer: &str) -> WgpuSetupCreateNew {
     let mut setup = WgpuSetupCreateNew::without_display_handle();
-    setup.instance_descriptor.backends = if renderer == "vulkan" {
-        wgpu::Backends::VULKAN
-    } else {
-        wgpu::Backends::DX12
+    setup.instance_descriptor.backends = match renderer {
+        "vulkan" => wgpu::Backends::VULKAN,
+        "metal" => wgpu::Backends::METAL,
+        _ => wgpu::Backends::DX12,
     };
     if renderer == "software" {
         setup.native_adapter_selector = Some(Arc::new(|adapters, _| {
@@ -228,6 +236,9 @@ impl eframe::App for Window {
         ui.ctx().request_repaint();
         if self.frames > 3 {
             OPEN.store(true, Ordering::Relaxed);
+            if self.ready.is_none() {
+                note("the window opened");
+            }
             log::set_max_level(log::LevelFilter::Error);
             if let Some(ready) = &self.ready {
                 let _ = std::fs::write(ready, DRAWN);
@@ -299,8 +310,13 @@ fn show_error(what: &str) {
         .show();
 }
 
-fn windows_version() -> String {
-    #[cfg(windows)]
+#[cfg(not(windows))]
+fn system_version() -> String {
+    keeper::checkup::system()
+}
+
+#[cfg(windows)]
+fn system_version() -> String {
     {
         let key = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
             .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
@@ -330,7 +346,7 @@ fn fail_on_purpose(renderer: &str) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

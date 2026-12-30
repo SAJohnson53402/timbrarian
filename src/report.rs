@@ -4,10 +4,11 @@
 //! The readable report that comes with each backup.
 
 use crate::model::{Backup, FileRoot, ItemKind, RegRoot};
+use crate::system::COMPUTER;
 use crate::vendor::Source;
 use std::path::Path;
 
-const STYLE: &str = "body{font:15px/1.5 'Segoe UI',sans-serif;max-width:1100px;margin:32px auto;padding:0 20px;color:#1c1f23}\
+const STYLE: &str = "body{font:15px/1.5 'Segoe UI',system-ui,sans-serif;max-width:1100px;margin:32px auto;padding:0 20px;color:#1c1f23}\
 h1{font-size:26px;margin-bottom:0}h2{font-size:18px;margin-top:32px}\
 table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:5px 10px;border-bottom:1px solid #dde1e6;vertical-align:top;overflow-wrap:anywhere}\
 th{font-weight:600}.n{text-align:right;white-space:nowrap}.bad{color:#b3261e}.note{color:#5b636d}";
@@ -60,10 +61,18 @@ fn folder_name(root: FileRoot) -> &'static str {
         FileRoot::Ntk => "NTK",
         FileRoot::PublicDocuments => "Public Documents",
         FileRoot::UserDocuments => "Documents",
+        FileRoot::MacPreferences => "Preferences, all users",
+        FileRoot::MacUserPreferences => "Preferences, this user",
     }
 }
 
 fn key_name(root: RegRoot) -> &'static str {
+    if cfg!(not(windows)) {
+        return match root {
+            RegRoot::UserNi => "Preferences, this user",
+            _ => "Preferences, all users",
+        };
+    }
     match root {
         RegRoot::MachineNi => r"HKEY_LOCAL_MACHINE\SOFTWARE\Native Instruments",
         RegRoot::MachineNi32 => r"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Native Instruments",
@@ -137,7 +146,7 @@ pub fn html(b: &Backup) -> String {
     );
     table(
         &mut out,
-        "Library folders not registered on this PC",
+        &format!("Library folders not registered on this {COMPUTER}"),
         &["Location"],
         &[],
         &paths(&b.unregistered),
@@ -193,8 +202,16 @@ pub fn html(b: &Backup) -> String {
         .collect();
     table(
         &mut out,
-        "Registry keys saved",
-        &["Key", "Keys inside"],
+        if cfg!(windows) {
+            "Registry keys saved"
+        } else {
+            "NI preference files read"
+        },
+        if cfg!(windows) {
+            &["Key", "Keys inside"]
+        } else {
+            &["Folder", "Files"]
+        },
         &[1],
         &keys,
     );

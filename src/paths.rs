@@ -1,10 +1,25 @@
 // Copyright (C) 2026 Shawn Johnson
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Windows path helpers that work on text, because the paths come from the registry.
+//! Path helpers that work on text, because the paths come from NI's records.
 
-/// Folder path without trailing separators, with backslashes. A drive root keeps its backslash.
+use std::path::Path;
+
+/// Where a Mac puts every drive except the one it starts from.
+const VOLUMES: &str = "/Volumes";
+
+/// Folder path without trailing separators, with backslashes on Windows. A drive root keeps its
+/// separator.
 pub fn normalize(path: &str) -> String {
+    if cfg!(not(windows)) {
+        // A name may start or end with a space here.
+        let trimmed = path.trim_end_matches('/');
+        return if trimmed.is_empty() && !path.is_empty() {
+            "/".into()
+        } else {
+            trimmed.into()
+        };
+    }
     let p = path.trim().replace('/', "\\");
     let trimmed = p.trim_end_matches('\\');
     if trimmed.len() == 2 && trimmed.ends_with(':') {
@@ -16,6 +31,30 @@ pub fn normalize(path: &str) -> String {
 
 pub fn same(a: &str, b: &str) -> bool {
     normalize(a).to_lowercase() == normalize(b).to_lowercase()
+}
+
+/// Compared in any letter case, like all paths here.
+fn is_volumes(folder: &Path) -> bool {
+    folder.as_os_str().eq_ignore_ascii_case(VOLUMES)
+}
+
+/// The top folder of the drive that holds `path`: `K:\`, or on a Mac `/Volumes/Samples` or `/`.
+pub fn volume_root(path: &Path) -> &Path {
+    let mut last = path;
+    for folder in path.ancestors() {
+        if cfg!(not(windows)) && folder.parent().is_some_and(is_volumes) {
+            return folder;
+        }
+        last = folder;
+    }
+    last
+}
+
+/// Whether `folder` holds `path`. On a Mac, the start drive doesn't hold the other drives, although
+/// their paths are below it.
+pub fn holds(folder: &Path, path: &Path) -> bool {
+    path.starts_with(folder)
+        && (cfg!(windows) || folder.parent().is_some() || volume_root(path) == volume_root(folder))
 }
 
 /// Splits `K:\a\b` into (`K:`, [`a`, `b`]).
@@ -79,7 +118,30 @@ pub fn is_safe_relative(rel: &str) -> bool {
             .all(|p| !p.is_empty() && p != "." && p != "..")
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(windows)))]
+mod mac_tests {
+    use super::*;
+
+    #[test]
+    fn keeps_drives_apart() {
+        let root = |p: &str| volume_root(Path::new(p)).display().to_string();
+        assert_eq!(root("/Volumes/My SSD/NI/Noire"), "/Volumes/My SSD");
+        assert_eq!(root("/Volumes/My SSD"), "/Volumes/My SSD");
+        assert_eq!(root("/Users/Shared/Noire"), "/");
+        assert_eq!(root("/"), "/");
+        let holds = |a: &str, b: &str| holds(Path::new(a), Path::new(b));
+        assert!(holds("/", "/Users/Shared"));
+        assert!(holds("/", "/"));
+        assert!(!holds("/", "/Volumes/My SSD/NI"));
+        assert!(holds("/Volumes/My SSD", "/Volumes/My SSD/NI"));
+        assert!(!holds("/Volumes/My SSD", "/Volumes/My SSD 2/NI"));
+        assert_eq!(normalize("/Users/Shared/Noire/"), "/Users/Shared/Noire");
+        assert_eq!(normalize("/"), "/");
+        assert!(same("/Users/shared/noire/", "/Users/Shared/Noire"));
+    }
+}
+
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

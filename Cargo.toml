@@ -5,7 +5,7 @@ authors = ["Shawn Johnson <timbrarian@gmail.com>"]
 edition = "2024"
 license = "GPL-3.0-only"
 repository = "https://github.com/SAJohnson53402/timbrarian"
-description = "Back up and restore Native Instruments library registrations and plug-in locations on Windows"
+description = "Back up and restore Native Instruments library registrations and plug-in locations on Windows and macOS"
 default-run = "timbrarian"
 
 [lib]
@@ -30,6 +30,10 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug"] }
+
+# Everything that isn't Windows is treated as a Mac.
+[target.'cfg(not(windows))'.dependencies]
+plist = "1"
 
 [build-dependencies]
 winresource = "0.1"

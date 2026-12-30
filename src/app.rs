@@ -10,9 +10,10 @@ use egui_extras::{Column, TableBuilder};
 use keeper::{
     backup, duplicates, libraries,
     model::{Backup, ItemKind},
+    paths::{holds, volume_root},
     restore::{self, Plan, Report, Status},
     scan,
-    system::{self, System},
+    system::{self, COMPUTER, System},
     vendor::{Edits, folder_key, item_key},
 };
 use std::{
@@ -29,6 +30,11 @@ use std::{
 /// The app's icon as raw pixels.
 pub(crate) const ICON: &[u8] = include_bytes!("../assets/icon-128.rgba");
 pub(crate) const ICON_SIZE: u32 = 128;
+const VERSION: &str = if cfg!(windows) {
+    concat!("Version ", env!("CARGO_PKG_VERSION"))
+} else {
+    concat!("Mac test version 1, from ", env!("CARGO_PKG_VERSION"))
+};
 const DONATE: &str = "https://ko-fi.com/shawnjohnson11464";
 const SOURCE: &str = "https://github.com/SAJohnson53402/timbrarian";
 const LICENSE: &str = "https://www.gnu.org/licenses/gpl-3.0.html";
@@ -51,6 +57,9 @@ pub(crate) enum Outcome {
     Cleaned(duplicates::Report),
     Drives(Vec<scan::Drive>),
     Libraries(Vec<libraries::Installed>, Vec<libraries::Archived>),
+    /// The test report was saved.
+    #[cfg(not(windows))]
+    Checked(PathBuf),
     /// What was done to one library.
     Changed(&'static str, libraries::Done),
 }
@@ -98,6 +107,8 @@ pub struct App {
     pub(crate) vendors: Edits,
     pub(crate) vendor_dialog: Option<vendor_ui::Dialog>,
     about: bool,
+    #[cfg(not(windows))]
+    checked: Option<PathBuf>,
     logo: egui::TextureHandle,
 }
 
@@ -110,9 +121,8 @@ impl App {
             egui::ColorImage::from_rgba_unmultiplied([side, side], ICON),
             egui::TextureOptions::LINEAR,
         );
-        let drives = system::drives();
         let installed = system::installed_folder();
-        let mut places = drives;
+        let mut places = system::backup_places();
         places.extend(installed.clone());
         let backups = backup::find_backups(&places);
         let labels = backups.iter().map(|b| (b.clone(), label(b))).collect();
@@ -124,9 +134,10 @@ impl App {
         // The drive the backup is on is where the libraries live, even if its letter changed.
         if let Some(drive) = backups
             .first()
-            .and_then(|p| p.ancestors().last())
-            .map(Path::to_path_buf)
-            && !locations.iter().any(|l| drive.starts_with(l))
+            .map(|p| volume_root(p).to_path_buf())
+            // On a Mac that would be the whole start drive.
+            && (cfg!(windows) || !system::on_system_drive(&drive))
+            && !locations.iter().any(|l| holds(l, &drive))
         {
             locations.push(drive);
         }
@@ -136,11 +147,11 @@ impl App {
         }
         let destination = installed
             .or_else(|| backups.first().and_then(|p| backup::next_home(p)))
-            .or_else(|| locations.first().map(|l| l.join(backup::FOLDER)))
+            .or_else(|| locations.first().map(|l| system::backup_folder(l)))
             .unwrap_or_default();
         let mut app = Self {
             system: System::current(),
-            tab: if backups.is_empty() {
+            tab: if backups.is_empty() || !system::CAN_CHANGE {
                 Tab::Backup
             } else {
                 Tab::Restore
@@ -169,6 +180,8 @@ impl App {
             vendors: Edits::default(),
             vendor_dialog: None,
             about: false,
+            #[cfg(not(windows))]
+            checked: None,
             logo,
         };
         app.load_vendors(edits);
@@ -261,6 +274,8 @@ impl App {
                 self.plan = None;
                 self.report = Some(report);
             }
+            #[cfg(not(windows))]
+            Ok(Outcome::Checked(file)) => self.checked = Some(file),
             Ok(Outcome::Compared(sets)) => self.duplicates.found(sets),
             Ok(Outcome::Cleaned(report)) => self.duplicates.cleaned(report),
             Ok(Outcome::Libraries(installed, archived)) => {
@@ -274,7 +289,7 @@ impl App {
             }
             Ok(Outcome::Drives(drives)) => {
                 for d in &drives {
-                    if !self.locations.iter().any(|l| l.starts_with(&d.path)) {
+                    if !self.locations.iter().any(|l| holds(&d.path, l)) {
                         self.add_location(d.path.clone());
                     }
                 }
@@ -287,7 +302,7 @@ impl App {
     /// The path with the name of its drive, such as `K:\  (Samples)`.
     fn with_volume(&mut self, path: &Path) -> String {
         const REFRESH: Duration = Duration::from_secs(10);
-        let drive = path.ancestors().last().unwrap_or(path).to_path_buf();
+        let drive = volume_root(path).to_path_buf();
         let fresh = self
             .volumes
             .get(&drive)
@@ -366,7 +381,7 @@ impl App {
         }
         for d in drives {
             // A drive counts as used when it, or a folder on it, is in the list above.
-            let mut used = self.locations.iter().any(|l| l.starts_with(&d.path));
+            let mut used = self.locations.iter().any(|l| holds(&d.path, l));
             let text = format!(
                 "{}   NI libraries: {}. Kontakt folders: {}. Other NI folders: {}.",
                 self.with_volume(&d.path),
@@ -378,7 +393,7 @@ impl App {
                 if used {
                     self.add_location(d.path);
                 } else {
-                    self.locations.retain(|l| !l.starts_with(&d.path));
+                    self.locations.retain(|l| !holds(&d.path, l));
                     self.plan = None;
                     self.duplicates.clear();
                 }
@@ -393,7 +408,7 @@ impl App {
             self.duplicates.clear();
         }
         if self.destination.as_os_str().is_empty() {
-            self.destination = self.locations[0].join(backup::FOLDER);
+            self.destination = system::backup_folder(&self.locations[0]);
         }
     }
 
@@ -419,10 +434,14 @@ impl App {
                     self.destination = f;
                 }
             });
-            if system::on_windows_drive(&self.destination) {
+            if system::on_system_drive(&self.destination) {
                 ui.colored_label(
                     WARN,
-                    "A PC reset can erase this drive, because Windows is on it. Choose another drive.",
+                    if cfg!(windows) {
+                        "A PC reset can erase this drive, because Windows is on it. Choose another drive."
+                    } else {
+                        "Erasing this Mac also erases this folder. Choose another drive if you have one."
+                    },
                 );
             }
             ui.add_space(4.0);
@@ -461,6 +480,36 @@ impl App {
         if self.saved.is_some() {
             ui.add_space(8.0);
             card(ui, |ui| self.saved_ui(ui));
+        }
+        #[cfg(not(windows))]
+        card(ui, |ui| self.checkup_ui(ui));
+    }
+
+    /// For the people who test the Mac version.
+    #[cfg(not(windows))]
+    fn checkup_ui(&mut self, ui: &mut Ui) {
+        ui.label(theme::bold("Test report"));
+        ui.label(
+            RichText::new("Shows how NI's records look on this Mac, so that Restore can be built safely. It has product names, folder names and the names of settings. Serial numbers, license data and your user name are left out. Nothing is sent: you choose who gets the file.")
+                .weak(),
+        );
+        if ui.button("Save test report…").clicked()
+            && let Some(f) = rfd::FileDialog::new()
+                .set_file_name("Timbrarian test report.txt")
+                .save_file()
+        {
+            let sys = self.system.clone();
+            self.start(ui.ctx(), move |p| {
+                p("Reading NI's records");
+                std::fs::write(&f, keeper::checkup::text(&sys))?;
+                Ok(Outcome::Checked(f))
+            });
+        }
+        if let Some(f) = &self.checked {
+            ui.colored_label(GOOD, format!("Saved {}", f.display()));
+            if ui.button("Open the test report").clicked() {
+                system::open(f);
+            }
         }
     }
 
@@ -501,7 +550,9 @@ impl App {
         if b.libraries.is_empty() {
             ui.colored_label(
                 WARN,
-                "No registered Native Instruments libraries were found on this PC.",
+                format!(
+                    "No registered Native Instruments libraries were found on this {COMPUTER}."
+                ),
             );
         }
         details(
@@ -757,6 +808,9 @@ impl App {
                         (Tab::Duplicates, "Duplicates"),
                         (Tab::Libraries, "Library Actions"),
                     ] {
+                        if tab != Tab::Backup && !system::CAN_CHANGE {
+                            continue;
+                        }
                         if page_button(ui, name, self.tab == tab) {
                             self.tab = tab;
                             if tab == Tab::Libraries {
@@ -792,9 +846,9 @@ impl App {
                 ui.image((self.logo.id(), egui::vec2(88.0, 88.0)));
                 ui.add_space(6.0);
                 ui.label(theme::bold("Timbrarian").size(22.0));
-                ui.label(RichText::new(concat!("Version ", env!("CARGO_PKG_VERSION"))).weak());
+                ui.label(RichText::new(VERSION).weak());
                 ui.add_space(10.0);
-                ui.label("Keeps track of your Native Instruments libraries and plug-ins, so a reset PC can find them again.");
+                ui.label(format!("Keeps track of your Native Instruments libraries and plug-ins, so a reset {COMPUTER} can find them again."));
                 ui.add_space(10.0);
                 ui.label(theme::bold("Copyright © 2026 Shawn Johnson"));
                 if ui.link(CONTACT).on_hover_text("Write an email").clicked() {

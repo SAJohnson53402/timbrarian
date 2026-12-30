@@ -173,7 +173,7 @@ impl App {
                 let what = if i == 0 {
                     "The vendor could not be saved"
                 } else {
-                    "The vendor is saved on this PC, but not next to your backups"
+                    "The vendor is saved on this computer, but not next to your backups"
                 };
                 self.show_error(format!("{what}: {e:#}"));
             }
