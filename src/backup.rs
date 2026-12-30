@@ -129,6 +129,13 @@ fn group(root: FileRoot, rel: &str) -> Option<Group> {
             !is_native_access(rel) && !lower.split('/').any(|p| p == "ras3")
         }
         FileRoot::Ntk | FileRoot::PublicDocuments | FileRoot::UserDocuments => false,
+        FileRoot::MacPreferences | FileRoot::MacUserPreferences => {
+            const START: &str = "com.native-instruments.";
+            match lower.strip_prefix(START) {
+                Some(product) if lower.ends_with(".plist") && !is_native_access(product) => true,
+                _ => return None,
+            }
+        }
     };
     if is_disposable(&lower)
         || (root == FileRoot::PublicDocuments && lower.starts_with("installed_products/"))
@@ -284,11 +291,15 @@ fn write(
             continue;
         }
         // A library folder can be inside one of these folders. Its contents stay where they are.
-        let walk = WalkDir::new(&folder).into_iter().filter_entry(|e| {
-            !e.file_type().is_dir()
-                || !content_dirs
-                    .contains(&paths::normalize(&e.path().to_string_lossy()).to_lowercase())
-        });
+        let depth = if root.is_shared() { 1 } else { usize::MAX };
+        let walk = WalkDir::new(&folder)
+            .max_depth(depth)
+            .into_iter()
+            .filter_entry(|e| {
+                !e.file_type().is_dir()
+                    || !content_dirs
+                        .contains(&paths::normalize(&e.path().to_string_lossy()).to_lowercase())
+            });
         for entry in walk {
             let entry = match entry {
                 Ok(e) => e,
@@ -336,10 +347,10 @@ fn write(
         }
     }
 
-    let registry_file = reg_file(sys, activation, &mut Vec::new());
     let unregistered = unregistered(library_folders, &libraries);
     let backup = Backup {
         format_version: FORMAT_VERSION,
+        platform: Platform::HERE,
         created,
         locations: locations.to_vec(),
         libraries,
@@ -352,8 +363,11 @@ fn write(
         vendor_edits: edits.cloned().unwrap_or_default(),
         warnings: std::mem::take(warnings),
     };
-    zip.start_file("registry.reg", options)?;
-    zip.write_all(&registry_file)?;
+    if cfg!(windows) {
+        let registry_file = reg_file(sys, activation, &mut Vec::new());
+        zip.start_file("registry.reg", options)?;
+        zip.write_all(&registry_file)?;
+    }
     zip.start_file("locations.csv", options)?;
     zip.write_all(csv(&backup).as_bytes())?;
     let report = report::html(&backup);
@@ -385,6 +399,14 @@ pub fn load(path: &Path) -> Result<Backup> {
     ensure!(
         backup.format_version <= FORMAT_VERSION,
         "This backup was made by a newer version of the app"
+    );
+    ensure!(
+        backup.platform == Platform::HERE,
+        "This backup was made on {}. NI's records are different there, so it can't be used here",
+        match backup.platform {
+            Platform::Windows => "a Windows PC",
+            Platform::Mac => "a Mac",
+        }
     );
     Ok(backup)
 }
@@ -506,7 +528,7 @@ pub fn find_backups(folders: &[PathBuf]) -> Vec<PathBuf> {
         for path in list(&folder) {
             let zips = if !path.is_dir() {
                 vec![path]
-            } else if folder.parent().is_some() {
+            } else if paths::volume_root(&folder) != folder {
                 // The user may have renamed the backup's folder, or only the zip file.
                 list(&path)
             } else {

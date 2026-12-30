@@ -73,10 +73,14 @@ pub enum FileRoot {
     PublicDocuments,
     /// The user's own Native Instruments folder: presets, snapshots and projects.
     UserDocuments,
+    /// On a Mac, NI's preference files for all users. They say where each library is.
+    MacPreferences,
+    /// On a Mac, NI's preference files for one user.
+    MacUserPreferences,
 }
 
 impl FileRoot {
-    pub const ALL: [FileRoot; 8] = [
+    pub const ALL: [FileRoot; 10] = [
         Self::InstalledProducts,
         Self::ServiceCenter,
         Self::ServiceCenter32,
@@ -85,7 +89,14 @@ impl FileRoot {
         Self::Ntk,
         Self::PublicDocuments,
         Self::UserDocuments,
+        Self::MacPreferences,
+        Self::MacUserPreferences,
     ];
+
+    /// Whether only the NI files directly in the folder count, because other programs use it too.
+    pub fn is_shared(self) -> bool {
+        matches!(self, Self::MacPreferences | Self::MacUserPreferences)
+    }
 
     pub fn is_settings(self) -> bool {
         matches!(self, Self::LocalSettings | Self::RoamingSettings)
@@ -111,6 +122,8 @@ pub enum ItemKind {
     Vst3,
     Clap,
     Aax,
+    /// An Audio Unit, which only Macs have.
+    AudioUnit,
     /// A folder that holds Kontakt instruments.
     Kontakt,
     /// A folder with other NI content: Reaktor, Maschine, Battery, NKS sounds and presets.
@@ -118,11 +131,12 @@ pub enum ItemKind {
 }
 
 impl ItemKind {
-    pub const ALL: [ItemKind; 6] = [
+    pub const ALL: [ItemKind; 7] = [
         Self::Vst2,
         Self::Vst3,
         Self::Clap,
         Self::Aax,
+        Self::AudioUnit,
         Self::Kontakt,
         Self::NiContent,
     ];
@@ -138,6 +152,7 @@ impl ItemKind {
             Self::Vst3 => "VST3",
             Self::Clap => "CLAP",
             Self::Aax => "AAX",
+            Self::AudioUnit => "AU",
             Self::Kontakt => "Kontakt",
             Self::NiContent => "NI content",
         }
@@ -165,9 +180,28 @@ pub struct Library {
     pub vendor: Option<Vendor>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Platform {
+    #[default]
+    Windows,
+    Mac,
+}
+
+impl Platform {
+    pub const HERE: Self = if cfg!(windows) {
+        Self::Windows
+    } else {
+        Self::Mac
+    };
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Backup {
     pub format_version: u32,
+    /// NI keeps different records on each, so a backup works only where it was made. Backups from
+    /// before the Mac version don't say.
+    #[serde(default)]
+    pub platform: Platform,
     pub created: DateTime<Local>,
     /// The folders the user chose to search.
     pub locations: Vec<PathBuf>,

@@ -161,6 +161,23 @@ writes `THIRD-PARTY-NOTICES.txt` again.
 The tests use a scratch folder and a scratch registry key, not your real records: `cargo test`.
 To build on Linux, install `gcc-mingw-w64-x86-64` and add `--target x86_64-pc-windows-gnu`.
 
+## Mac (test version)
+
+A first test version for macOS 11 and later runs on Apple and Intel chips. It finds libraries and
+plug-ins and backs up NI's records. It changes nothing on the Mac: **Restore**, **Duplicates** and
+**Library Actions** are left out until the way NI keeps its records is confirmed on real Macs.
+Backups can't be exchanged between Mac and Windows.
+
+| Record | Where it comes from |
+| --- | --- |
+| Library registrations | `com.native-instruments.*.plist` in `/Library/Preferences` and `~/Library/Preferences` |
+| Product records | `/Users/Shared/Native Instruments/installed_products`, `/Library/Application Support/Native Instruments/Service Center` |
+| Kontakt and other NI settings | `~/Library/Application Support/Native Instruments` |
+| Plug-ins | `VST`, `VST3`, `Components` and `CLAP` in `/Library/Audio/Plug-Ins` and `~/Library/Audio/Plug-Ins`, and Avid's folder |
+
+`installer/build-mac.sh` builds `Timbrarian.app` on a Mac. The app isn't notarized by Apple, so macOS
+blocks it the first time: open **System Settings**, **Privacy & Security**, and click **Open Anyway**.
+
 ## Donations
 
 Timbrarian is free and open source. If it saved you time, you can support its development with a donation

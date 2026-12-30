@@ -13,7 +13,10 @@ use eframe::egui::{
 };
 use std::collections::HashMap;
 
+#[cfg(windows)]
 const TEXT: &str = include_str!("../assets/manual.md");
+#[cfg(not(windows))]
+const TEXT: &str = include_str!("../assets/manual-mac.md");
 const PICTURES: [(&str, &[u8]); 9] = [
     ("backup", include_bytes!("../assets/manual/backup.png")),
     ("restore", include_bytes!("../assets/manual/restore.png")),
@@ -360,7 +363,7 @@ mod tests {
     #[test]
     fn the_manual_is_complete() {
         let sections = parse(TEXT);
-        assert_eq!(sections.len(), 13);
+        assert_eq!(sections.len(), if cfg!(windows) { 13 } else { 7 });
         let blocks: Vec<&Block> = sections.iter().flat_map(|s| &s.blocks).collect();
         let mut shown: Vec<&str> = Vec::new();
         for block in &blocks {
@@ -372,7 +375,11 @@ mod tests {
                 _ => {}
             }
         }
-        assert_eq!(shown, PICTURES.map(|p| p.0));
+        if cfg!(windows) {
+            assert_eq!(shown, PICTURES.map(|p| p.0));
+        } else {
+            assert_eq!(shown, [""; 0]);
+        }
         for (name, png) in PICTURES {
             assert!(unpack(png).is_ok(), "{name}");
         }

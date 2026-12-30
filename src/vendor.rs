@@ -6,6 +6,7 @@
 
 use crate::{
     model::{FileRoot, Item},
+    paths,
     system::System,
 };
 use serde::{Deserialize, Serialize};
@@ -296,7 +297,9 @@ fn plugin_company(path: &Path) -> Option<String> {
         .into_iter()
         .flatten()
         .find(|e| e.file_type().is_file() && e.path().extension() == Some(extension));
-    module_vendor(&contents).or_else(|| file_company(binary?.path()))
+    module_vendor(&contents)
+        .or_else(|| bundle_company(&contents))
+        .or_else(|| file_company(binary?.path()))
 }
 
 /// `"Vendor"` in the description some VST3 plug-ins come with.
@@ -306,6 +309,34 @@ fn module_vendor(contents: &Path) -> Option<String> {
         .find_map(|d| fs::read_to_string(d.join("moduleinfo.json")).ok())?;
     let rest = text.split_once("\"Vendor\"")?.1.split_once('"')?.1;
     Some(rest.split_once('"')?.0.into())
+}
+
+/// The maker in the description that every Mac plug-in has.
+#[cfg(not(windows))]
+fn bundle_company(contents: &Path) -> Option<String> {
+    use plist::Value;
+    let info = Value::from_file(contents.join("Info.plist")).ok()?;
+    let info = info.as_dictionary()?;
+    // An Audio Unit is named `Maker: Plug-in`.
+    let unit = || {
+        let unit = info.get("AudioComponents")?.as_array()?.first()?;
+        let name = unit.as_dictionary()?.get("name")?.as_string()?;
+        Some(name.split_once(':')?.0.trim().to_string())
+    };
+    let text = |key: &str| info.get(key).and_then(Value::as_string);
+    // `com.fabfilter.Pro-Q` names the maker's web address, which is only of use for a known maker.
+    let address = || exactly(text("CFBundleIdentifier")?.split('.').nth(1)?);
+    let rights = || {
+        ["NSHumanReadableCopyright", "CFBundleGetInfoString"]
+            .into_iter()
+            .find_map(|k| mentioned(text(k)?))
+    };
+    unit().or_else(|| address().or_else(rights).map(String::from))
+}
+
+#[cfg(windows)]
+fn bundle_company(_: &Path) -> Option<String> {
+    None
 }
 
 /// The company in the version details that File Explorer shows for a program file.
@@ -569,6 +600,7 @@ fn is_general(name: &str) -> bool {
         "clap",
         "collection",
         "common",
+        "components",
         "content",
         "data",
         "documents",
@@ -640,7 +672,12 @@ fn guess(name: &str) -> Vendor {
 
 /// Names of the folders around `path`, the nearest first. Not the drive.
 fn around(path: &Path) -> Vec<String> {
-    path.ancestors().skip(1).filter_map(file_name).collect()
+    let drive = paths::volume_root(path);
+    path.ancestors()
+        .skip(1)
+        .take_while(|a| *a != drive)
+        .filter_map(file_name)
+        .collect()
 }
 
 /// As a last resort, the folder a library or plug-in is in is often named after its maker.

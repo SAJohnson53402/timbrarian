@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Writes THIRD-PARTY-NOTICES.txt: the licenses of everything that is built into timbrarian.exe.
+"""Writes THIRD-PARTY-NOTICES.txt: the licenses of everything that is built into the app.
+
+Use: notices.py [target [output file]]. Without them, it is for Windows.
 
 Run it again after a change to the dependencies.
 """
@@ -9,9 +11,12 @@ import json
 import pathlib
 import re
 import subprocess
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TARGET = "x86_64-pc-windows-gnu"
+TARGET = sys.argv[1] if len(sys.argv) > 1 else "x86_64-pc-windows-gnu"
+OUT = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "THIRD-PARTY-NOTICES.txt"
+WINDOWS = "windows" in TARGET
 NAMES = re.compile(r"^(licen[sc]e|copying|copyright|notice|unlicense|ofl|ufl)", re.I)
 
 meta = json.loads(
@@ -56,9 +61,15 @@ out = [
     "It is built with the software listed here, which has its own licenses. Where a license offers a",
     "choice, Timbrarian uses the choice that is compatible with the GNU GPL version 3.",
     "",
-    "The Rust standard library (MIT OR Apache-2.0, The Rust Project Contributors) and the MinGW-w64 and",
-    "GCC runtime libraries (public domain, ZPL-2.1 and similar, and GPL-3.0 with the GCC Runtime Library",
-    "Exception) are built in too. The installer is made with NSIS (zlib/libpng license).",
+    *(
+        [
+            "The Rust standard library (MIT OR Apache-2.0, The Rust Project Contributors) and the MinGW-w64 and",
+            "GCC runtime libraries (public domain, ZPL-2.1 and similar, and GPL-3.0 with the GCC Runtime Library",
+            "Exception) are built in too. The installer is made with NSIS (zlib/libpng license).",
+        ]
+        if WINDOWS
+        else ["The Rust standard library (MIT OR Apache-2.0, The Rust Project Contributors) is built in too."]
+    ),
     "",
     "The fonts in epaint_default_fonts are separate works under their own licenses.",
     "",
@@ -68,5 +79,5 @@ if missing:
     out += ["", "These packages came without a license file. The license texts below apply to them too:", "", *missing]
 for text, names in texts.values():
     out += ["", line, "For " + ", ".join(dict.fromkeys(names)), line, "", text]
-(ROOT / "THIRD-PARTY-NOTICES.txt").write_text("\n".join(out) + "\n", "utf-8")
+OUT.write_text("\n".join(out) + "\n", "utf-8")
 print(f"{len(found)} packages, {len(texts)} texts, {len(missing)} without a file")

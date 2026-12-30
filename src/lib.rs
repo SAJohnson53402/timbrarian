@@ -7,6 +7,8 @@
 //! where the content is, plus a list of where plug-ins and Kontakt instruments were found.
 
 pub mod backup;
+#[cfg(not(windows))]
+pub mod checkup;
 pub mod duplicates;
 pub mod libraries;
 pub mod model;

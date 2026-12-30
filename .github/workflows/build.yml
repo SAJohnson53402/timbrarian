@@ -1,0 +1,48 @@
+name: Build
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked
+  mac:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked
+      - run: installer/build-mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Timbrarian-Mac
+          path: target/mac/Timbrarian-Mac-test-1.zip
+      - name: Open the app
+        run: installer/try-mac.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-apple-chip
+          path: target/try
+  mac-intel:
+    needs: mac
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Timbrarian-Mac
+          path: target/mac
+      - run: ditto -x -k target/mac/Timbrarian-Mac-test-1.zip target/mac
+      - name: Open the app
+        run: installer/try-mac.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-intel-chip
+          path: target/try

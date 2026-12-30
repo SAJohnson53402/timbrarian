@@ -234,22 +234,171 @@ mod imp {
     }
 }
 
+/// A Mac has no registry. NI's preference files hold the same values, one file for each product.
 #[cfg(not(windows))]
 mod imp {
     use super::*;
-    use crate::system::System;
+    use crate::{model::FileRoot, system::System};
+    use anyhow::{Result, bail};
+    use plist::Value;
+    use std::{collections::BTreeMap, fs, io::ErrorKind, path::Path};
 
-    pub fn read_tree(_: &System, _: RegRoot, _: &mut Vec<String>) -> Vec<RegKey> {
-        Vec::new()
+    const REG_BINARY: u32 = 3;
+
+    /// The product a preference file belongs to: `Noire` for `com.native-instruments.Noire.plist`.
+    pub fn product(file_name: &str) -> Option<&str> {
+        const START: &str = "com.native-instruments.";
+        const END: &str = ".plist";
+        let start = file_name.get(..START.len())?;
+        let end = file_name.get(file_name.len().checked_sub(END.len())?..)?;
+        (start.eq_ignore_ascii_case(START) && end.eq_ignore_ascii_case(END))
+            .then(|| file_name.get(START.len()..file_name.len() - END.len()))?
+            .filter(|p| !p.is_empty())
     }
 
-    pub fn delete_product(_: &System, _: RegRoot, _: &str) -> anyhow::Result<()> {
-        anyhow::bail!("The registry exists only on Windows")
+    /// Reads every NI preference file of all users or of this user.
+    pub fn read_tree(sys: &System, root: RegRoot, warnings: &mut Vec<String>) -> Vec<RegKey> {
+        let folder = sys.folder(match root {
+            RegRoot::MachineNi => FileRoot::MacPreferences,
+            RegRoot::UserNi => FileRoot::MacUserPreferences,
+            _ => return Vec::new(),
+        });
+        let entries = match fs::read_dir(&folder) {
+            Ok(e) => e,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Vec::new(),
+            Err(e) => {
+                warnings.push(format!("Could not read {}: {e}", folder.display()));
+                return Vec::new();
+            }
+        };
+        let volumes = sys.volumes();
+        let mut out = BTreeMap::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(product) = product(&name) else {
+                continue;
+            };
+            match read_file(&entry.path(), &volumes) {
+                Ok(values) => {
+                    out.insert(
+                        name.clone(),
+                        RegKey {
+                            root,
+                            path: product.into(),
+                            values,
+                        },
+                    );
+                }
+                Err(e) => {
+                    warnings.push(format!("Could not read {}: {e}", entry.path().display()));
+                }
+            }
+        }
+        out.into_values().collect()
     }
 
-    pub fn write_key(_: &System, _: &RegKey) -> anyhow::Result<()> {
-        anyhow::bail!("The registry exists only on Windows")
+    fn read_file(path: &Path, volumes: &Volumes) -> Result<Vec<RegValue>> {
+        let Value::Dictionary(values) = Value::from_file(path)? else {
+            bail!("it holds no settings");
+        };
+        let mut out = Vec::new();
+        for (name, value) in values {
+            out.push(match value {
+                Value::String(text) if name.to_lowercase().ends_with("dir") => {
+                    RegValue::string(&name, &volumes.path(&text))
+                }
+                Value::String(text) => RegValue::string(&name, &text),
+                other => {
+                    let mut xml = Vec::new();
+                    other.to_writer_xml(&mut xml)?;
+                    RegValue::from_bytes(&name, REG_BINARY, &xml)
+                }
+            });
+        }
+        Ok(out)
+    }
+
+    /// The drives, for reading paths that start with a drive's name.
+    #[derive(Default)]
+    pub struct Volumes {
+        /// The name of the drive the Mac starts from.
+        pub start: Option<String>,
+    }
+
+    impl Volumes {
+        /// NI may write a folder the old way, as `Macintosh HD:Users:Shared:Noire:`. Gives the
+        /// present form, `/Users/Shared/Noire`. Other text stays the same.
+        pub fn path(&self, text: &str) -> String {
+            if text.starts_with(['/', '~']) || !text.contains(':') {
+                return text.into();
+            }
+            // In the old form a slash is an ordinary letter, which now is written as a colon.
+            let mut parts = text.split(':').filter(|p| !p.is_empty());
+            let Some(drive) = parts.next() else {
+                return text.into();
+            };
+            let rest: Vec<String> = parts.map(|p| p.replace('/', ":")).collect();
+            let start = self.start.as_deref().unwrap_or("Macintosh HD");
+            if drive.eq_ignore_ascii_case(start) {
+                format!("/{}", rest.join("/"))
+            } else {
+                let mut out = format!("/Volumes/{}", drive.replace('/', ":"));
+                for p in rest {
+                    out = format!("{out}/{p}");
+                }
+                out
+            }
+        }
+    }
+
+    pub fn delete_product(_: &System, _: RegRoot, _: &str) -> Result<()> {
+        bail!("This version doesn't change NI's records on a Mac")
+    }
+
+    pub fn write_key(_: &System, _: &RegKey) -> Result<()> {
+        bail!("This version doesn't change NI's records on a Mac")
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn reads_old_paths() {
+            let v = Volumes {
+                start: Some("Mac Studio".into()),
+            };
+            for (old, new) in [
+                ("Mac Studio:Users:Shared:Noire:", "/Users/Shared/Noire"),
+                ("My SSD:NI:Una Corda", "/Volumes/My SSD/NI/Una Corda"),
+                ("My SSD:NI:Drums 1/2:", "/Volumes/My SSD/NI/Drums 1:2"),
+                ("My SSD:", "/Volumes/My SSD"),
+                ("/Volumes/My SSD/A:B/", "/Volumes/My SSD/A:B/"),
+                ("", ""),
+            ] {
+                assert_eq!(v.path(old), new);
+            }
+            assert_eq!(Volumes::default().path("Macintosh HD:A"), "/A");
+        }
+
+        #[test]
+        fn names_the_product() {
+            let of = product;
+            assert_eq!(
+                of("com.native-instruments.Una Corda.plist"),
+                Some("Una Corda")
+            );
+            assert_eq!(
+                of("com.native-instruments.Kontakt 8.plist"),
+                Some("Kontakt 8")
+            );
+            assert_eq!(of("com.native-instruments..plist"), None);
+            assert_eq!(of("com.apple.finder.plist"), None);
+            assert_eq!(of("é.plist"), None);
+        }
     }
 }
 
+#[cfg(not(windows))]
+pub use imp::{Volumes, product};
 pub use imp::{delete_product, read_tree, write_key};

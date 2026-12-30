@@ -228,6 +228,10 @@ pub fn apply(
     safety_folder: &Path,
     progress: &dyn Fn(&str),
 ) -> Result<Report> {
+    anyhow::ensure!(
+        crate::system::CAN_CHANGE,
+        "This version can't restore on a Mac yet"
+    );
     let backup = backup::load(backup_path)?;
     let mut zip = backup::open(backup_path)?;
     let mut report = Report {
