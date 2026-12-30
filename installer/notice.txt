@@ -1,0 +1,22 @@
+﻿USE AT YOUR OWN RISK
+
+You use Timbrarian at your own risk. We are not responsible for lost libraries, lost files, lost activations or any other damage. Timbrarian is provided as it is, without any warranty.
+
+Timbrarian can move and delete large folders, and it changes the records that Native Instruments software depends on. Keep your own copy of anything you can't download again.
+
+THE LICENSE OF TIMBRARIAN
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation. It is distributed without any warranty, not even the implied warranty of merchantability or fitness for a particular purpose. LICENSE.txt in the install folder has the full text. You don't need to accept that license to use Timbrarian.
+
+LICENSES OF YOUR INSTRUMENTS
+
+Timbrarian does not circumvent or supersede any licensing or activation method. The makers of your instruments still require a valid license for each product.
+
+BACKUPS
+
+A Timbrarian backup holds the locations of your libraries and plug-ins, with their records and settings. It does not hold instruments, samples or plug-ins.
+
+Timbrarian is not made or endorsed by Native Instruments. Native Instruments, Kontakt and Native Access are names of Native Instruments and its products.
+
+Copyright © 2026 Shawn Johnson
+Contact: timbrarian@gmail.com
