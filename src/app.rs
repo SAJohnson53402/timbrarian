@@ -29,6 +29,7 @@ use std::{
 /// The app's icon as raw pixels.
 pub(crate) const ICON: &[u8] = include_bytes!("../assets/icon-128.rgba");
 pub(crate) const ICON_SIZE: u32 = 128;
+const DONATE: &str = "https://ko-fi.com/shawnjohnson11464";
 const SOURCE: &str = "https://github.com/SAJohnson53402/timbrarian";
 const LICENSE: &str = "https://www.gnu.org/licenses/gpl-3.0.html";
 const CONTACT: &str = "timbrarian@gmail.com";
@@ -773,6 +774,9 @@ impl App {
                             self.tab = Tab::Manual;
                         }
                     });
+                    if page_button(ui, "Donate", false) {
+                        system::open_web(DONATE);
+                    }
                 });
             });
     }
@@ -803,6 +807,13 @@ impl App {
                 }
                 if ui.link("Get the source code").clicked() {
                     system::open_web(SOURCE);
+                }
+                if ui
+                    .link("Donate")
+                    .on_hover_text("Opens ko-fi.com in your browser. Donations are optional.")
+                    .clicked()
+                {
+                    system::open_web(DONATE);
                 }
                 ui.add_space(10.0);
                 ui.label("Use at your own risk, without any warranty. We are not responsible for lost libraries.");

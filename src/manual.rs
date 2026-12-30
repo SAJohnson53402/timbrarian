@@ -360,7 +360,7 @@ mod tests {
     #[test]
     fn the_manual_is_complete() {
         let sections = parse(TEXT);
-        assert_eq!(sections.len(), 12);
+        assert_eq!(sections.len(), 13);
         let blocks: Vec<&Block> = sections.iter().flat_map(|s| &s.blocks).collect();
         let mut shown: Vec<&str> = Vec::new();
         for block in &blocks {

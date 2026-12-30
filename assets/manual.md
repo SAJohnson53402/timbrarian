@@ -247,6 +247,12 @@ On **Back up** and **Library Actions**, type a vendor in **Find** to see only th
 
 Version 1.0 saved backups in a folder named `Timbrarian`. Before that the app was called Timbrary, and NI Library Keeper earlier still. Timbrarian finds backups in the folders `Timbrarian`, `Timbrary` and `NI Library Keeper`, and archives in `Timbrary Archive` and `NI Library Keeper Archive`, so keep those names.
 
+## Donations
+
+Timbrarian is free and open source. If it saved you time, you can support its development with a donation. Click **Donate** in the side menu. It opens `ko-fi.com/shawnjohnson11464` in your browser, where Ko-fi handles the payment. Timbrarian never sees your payment details.
+
+Donations are optional. They don't unlock features or include support.
+
 ## Disclaimer, copyright and contact
 
 **Use at your own risk.** Timbrarian is provided as it is, without any warranty. You are responsible for your own copies of your libraries, projects and licenses. We are not responsible for lost libraries, lost data, lost activations, lost work or any other damage that comes from using Timbrarian or from not being able to use it.

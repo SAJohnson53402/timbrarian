@@ -14,7 +14,7 @@ The full manual, with screenshots, is in the app: open **Manual** in the side me
 
 ## Install
 
-Run `Timbrarian-Setup-1.2.0.exe` and choose the drive and folder. The default folder is `_Timbrarian`,
+Run `Timbrarian-Setup-1.2.1.exe` and choose the drive and folder. The default folder is `_Timbrarian`,
 on a drive that Windows isn't on if there is one. Backups are saved there too. On drive C a PC reset
 can erase the app and the backups, so the installer warns about it. Uninstalling leaves backups alone.
 
@@ -160,6 +160,11 @@ writes `THIRD-PARTY-NOTICES.txt` again.
 
 The tests use a scratch folder and a scratch registry key, not your real records: `cargo test`.
 To build on Linux, install `gcc-mingw-w64-x86-64` and add `--target x86_64-pc-windows-gnu`.
+
+## Donations
+
+Timbrarian is free and open source. If it saved you time, you can support its development with a donation
+on [Ko-fi](https://ko-fi.com/shawnjohnson11464). Donations are optional and don't unlock features or include support.
 
 ## License, copyright and contact
 
